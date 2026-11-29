@@ -27,10 +27,22 @@ export default function LexisNav({ showAuth = true }: NavProps) {
           <Link href="/dashboard" className="lexis-nav__link">
             Dashboard
           </Link>
+          <Link href="/meetings" className="lexis-nav__link">
+            Meetings
+          </Link>
+          <Link href="/tasks" className="lexis-nav__link">
+            Tasks
+          </Link>
+          <Link href="/analytics" className="lexis-nav__link">
+            Analytics
+          </Link>
+          <Link href="/settings/profile" className="lexis-nav__link">
+            Profile
+          </Link>
           <button
             onClick={handleLogout}
             className="btn btn--ghost btn--sm"
-            style={{ cursor: "pointer" }}
+            style={{ cursor: "pointer", padding: "8px 14px" }}
           >
             Sign Out
           </button>

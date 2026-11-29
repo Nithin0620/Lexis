@@ -73,6 +73,8 @@ export const auth = {
     api.post<AuthPayload>("/auth/google", { credential }),
 
   me: () => api.get<{ user: Record<string, unknown> }>("/auth/me"),
+  updateProfile: (data: { name?: string; avatar?: string }) =>
+    api.put("/auth/profile", data),
 };
 
 /* ── Rooms API ──────────────────────────────────────────────────── */
@@ -89,15 +91,33 @@ export const rooms = {
   token: (code: string) => api.post("/rooms/token", { roomId: code }),
 
   get: (identifier: string) => api.get(`/rooms/${identifier}`),
+
+  update: (
+    id: string,
+    data: {
+      name?: string;
+      isPrivate?: boolean;
+      aiEnabled?: boolean;
+      aiPrompt?: string;
+    }
+  ) => api.put(`/rooms/${id}`, data),
+
+  delete: (id: string) => api.delete(`/rooms/${id}`),
 };
 
 /* ── Calls API ──────────────────────────────────────────────────── */
 export const calls = {
   get: (id: string) => api.get(`/calls/${id}`),
   list: () => api.get("/calls"),
+  history: (params?: { q?: string; page?: number; limit?: number }) =>
+    api.get("/calls/history", { params }),
+  tasks: () => api.get("/calls/tasks"),
+  toggleTask: (callId: string, taskId: string, done: boolean) =>
+    api.patch(`/calls/${callId}/tasks/${taskId}`, { done }),
 };
 
 /* ── Analytics API ──────────────────────────────────────────────── */
 export const analytics = {
   me: () => api.get("/users/analytics"),
+  telemetry: () => api.get("/users/analytics/telemetry"),
 };

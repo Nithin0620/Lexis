@@ -138,3 +138,88 @@ export const getUserAnalytics = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ error: "Internal server error" });
   }
 };
+
+/**
+ * GET /api/users/analytics/telemetry
+ * Returns comprehensive AI latency, cost, token burn, and gate performance metrics.
+ */
+export const getTelemetryAnalytics = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    const userId = req.user.id;
+
+    // Fetch user calls with AI usages and agent events
+    const calls = await prisma.call.findMany({
+      where: {
+        participants: { some: { userId } },
+      },
+      orderBy: { startedAt: "desc" },
+      take: 20,
+      include: {
+        room: { select: { id: true, name: true, code: true } },
+        aiUsages: true,
+        agentEvents: true,
+        _count: { select: { participants: true } },
+      },
+    });
+
+    let totalTokens = 0;
+    let totalCost = 0;
+    let totalLatencies = 0;
+    let latencyCount = 0;
+    const eventCounts: Record<string, number> = {};
+
+    const callTelemetry = calls.map((c) => {
+      const callTokens = c.aiUsages.reduce((acc, u) => acc + u.inputTokens + u.outputTokens, 0);
+      const callCost = c.aiUsages.reduce((acc, u) => acc + (u.estimatedCost || 0), 0);
+      const callLatencies = c.agentEvents.filter((e) => e.latencyMs > 0);
+      const callAvgLatency =
+        callLatencies.length > 0
+          ? Math.round(callLatencies.reduce((acc, e) => acc + e.latencyMs, 0) / callLatencies.length)
+          : 0;
+
+      totalTokens += callTokens;
+      totalCost += callCost;
+
+      c.agentEvents.forEach((ev) => {
+        eventCounts[ev.eventType] = (eventCounts[ev.eventType] || 0) + 1;
+        if (ev.latencyMs > 0) {
+          totalLatencies += ev.latencyMs;
+          latencyCount++;
+        }
+      });
+
+      return {
+        callId: c.id,
+        roomName: c.room?.name || "Meeting",
+        roomCode: c.room?.code || "",
+        startedAt: c.startedAt,
+        status: c.status,
+        totalTokens: callTokens,
+        estimatedCost: callCost,
+        avgLatencyMs: callAvgLatency,
+        aiUsagesCount: c.aiUsages.length,
+        eventsCount: c.agentEvents.length,
+      };
+    });
+
+    const overallAvgLatency = latencyCount > 0 ? Math.round(totalLatencies / latencyCount) : 0;
+
+    return res.json({
+      summary: {
+        totalCallsAnalyzed: calls.length,
+        totalTokens,
+        totalCost: parseFloat(totalCost.toFixed(6)),
+        avgLatencyMs: overallAvgLatency,
+        eventBreakdown: eventCounts,
+      },
+      callTelemetry,
+    });
+  } catch (error) {
+    console.error("Get telemetry analytics error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};

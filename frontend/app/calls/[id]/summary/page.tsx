@@ -45,6 +45,114 @@ interface CallData {
   participants: ParticipantStat[];
 }
 
+interface ApiParticipant {
+  id?: string;
+  userId?: string;
+  name?: string;
+  user?: { id?: string; name?: string };
+  speakingSeconds?: number;
+  wordsSpoken?: number;
+  aiInteractions?: number;
+}
+
+interface ApiActionItem {
+  id?: string;
+  task?: string;
+  text?: string;
+  assignee?: string;
+  dueDate?: string;
+  deadline?: string;
+  done?: boolean;
+}
+
+interface ApiMeetingSummary {
+  overview?: string;
+  decisions?: Array<string | { id?: string; text?: string }>;
+  actionItems?: ApiActionItem[];
+  participantNotes?: Record<string, string>;
+}
+
+interface ApiCallData {
+  id: string;
+  code?: string;
+  roomName?: string;
+  room?: { name?: string; code?: string };
+  startedAt: string;
+  endedAt?: string | null;
+  duration?: number | null;
+  status: string;
+  meetingSummary?: ApiMeetingSummary | null;
+  transcript?: { fullText?: string | null } | null;
+  participants?: ApiParticipant[];
+}
+
+function normalizeCallData(res: unknown): CallData {
+  const payload = (res ?? {}) as ApiCallData & { call?: ApiCallData };
+  const c = payload.call ?? payload;
+  if (!c.id) throw new Error("Call data not found");
+
+  const summary = c.meetingSummary;
+  const notes = summary?.participantNotes ?? {};
+
+  const participants = (c.participants ?? []).map((p, i) => {
+    const name = p.name ?? p.user?.name ?? "User";
+    const note = notes[name] ?? notes[p.userId ?? ""] ?? notes[p.id ?? ""];
+    return {
+      id: p.id ?? p.userId ?? `participant-${i}`,
+      name,
+      speakingSeconds: p.speakingSeconds ?? 0,
+      wordsSpoken: p.wordsSpoken ?? 0,
+      aiInteractions: p.aiInteractions ?? 0,
+      topContributions: note ? [note] : undefined,
+    };
+  });
+
+  const keyDecisions = (summary?.decisions ?? [])
+    .map((d, i) =>
+      typeof d === "string"
+        ? { id: `decision-${i}`, text: d }
+        : { id: d.id ?? `decision-${i}`, text: d.text ?? "" }
+    )
+    .filter((d) => d.text);
+
+  const actionItems = (summary?.actionItems ?? [])
+    .map((it, i) => ({
+      id: it.id ?? `action-${i}`,
+      text: it.text ?? it.task ?? "",
+      assignee: it.assignee,
+      dueDate: it.dueDate ?? it.deadline,
+      done: it.done ?? false,
+    }))
+    .filter((it) => it.text);
+
+  const duration =
+    c.duration ??
+    (c.startedAt && c.endedAt
+      ? Math.round(
+          (new Date(c.endedAt).getTime() - new Date(c.startedAt).getTime()) / 1000
+        )
+      : undefined);
+
+  return {
+    id: c.id,
+    code: c.code ?? c.room?.code ?? "",
+    roomName: c.roomName ?? c.room?.name ?? c.room?.code ?? "Meeting",
+    startedAt: c.startedAt,
+    endedAt: c.endedAt ?? undefined,
+    duration,
+    status: c.status,
+    summary: summary
+      ? {
+          overview: summary.overview,
+          keyDecisions,
+          actionItems,
+          rawMarkdown: c.transcript?.fullText ?? undefined,
+        }
+      : undefined,
+    participants,
+  };
+}
+
 function fmt_duration(s?: number): string {
   if (!s) return "—";
   const h = Math.floor(s / 3600);
@@ -62,8 +170,8 @@ function fmt_date(iso?: string): string {
   });
 }
 
-function total_secs(ps: ParticipantStat[]): number {
-  return ps.reduce((n, p) => n + (p.speakingSeconds ?? 0), 0);
+function total_secs(ps?: ParticipantStat[]): number {
+  return (ps ?? []).reduce((n, p) => n + (p.speakingSeconds ?? 0), 0);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -87,7 +195,7 @@ export default function SummaryPage({
     if (!getToken()) { router.push("/login"); return; }
     callsApi.get(id)
       .then(({ data: res }) => {
-        const d = res as CallData;
+        const d = normalizeCallData(res);
         setData(d);
         const init: Record<string, boolean> = {};
         (d.summary?.actionItems ?? []).forEach((it) => { init[it.id] = it.done ?? false; });
@@ -95,7 +203,7 @@ export default function SummaryPage({
       })
       .catch(() => setError("Could not load meeting summary."))
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, router]);
 
   function copyMarkdown() {
     if (!data) return;
@@ -191,6 +299,13 @@ export default function SummaryPage({
 
           {/* Action buttons */}
           <div style={{ display:"flex", gap:"10px", flexWrap:"wrap" }}>
+            <Link
+              href={`/calls/${data.id}/transcript`}
+              className="btn btn--solid btn--sm"
+              style={{ background: "var(--text)", color: "var(--bg)", textDecoration: "none" }}
+            >
+              Interactive Transcript →
+            </Link>
             <button onClick={copyMarkdown} className="btn btn--ghost btn--sm">
               {copied ? "✓ Copied!" : "Copy Markdown"}
             </button>

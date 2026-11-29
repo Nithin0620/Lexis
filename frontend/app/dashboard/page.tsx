@@ -158,23 +158,23 @@ export default function DashboardPage() {
     >
       {/* ── Navbar ──────────────────────────────────────────────── */}
       <nav className="lexis-nav">
-        <span className="lexis-nav__logo">LEXIS</span>
+        <Link href="/dashboard" className="lexis-nav__logo">
+          LEXIS
+        </Link>
         <div className="lexis-nav__links">
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              letterSpacing: "0.14em",
-              color: "var(--text-dimmer)",
-              textTransform: "uppercase",
-            }}
-          >
-            {displayName}
-          </span>
+          <Link href="/dashboard" className="lexis-nav__link">
+            Dashboard
+          </Link>
+          <Link href="/rooms" className="lexis-nav__link">
+            Rooms
+          </Link>
+          <Link href="/settings/profile" className="lexis-nav__link">
+            Profile
+          </Link>
           <button
             onClick={handleLogout}
             className="btn btn--ghost btn--sm"
-            style={{ cursor: "pointer" }}
+            style={{ cursor: "pointer", padding: "8px 14px" }}
           >
             Sign Out
           </button>
@@ -722,13 +722,29 @@ function RoomCard({ room, onStart }: { room: Room; onStart: () => void }) {
         })}
       </p>
 
-      <button
-        onClick={onStart}
-        className="btn btn--ghost btn--wide"
-        style={{ marginTop: "auto" }}
-      >
-        Start Call
-      </button>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "auto" }}>
+        <Link
+          href={`/room/${room.code}/lobby`}
+          className="btn btn--solid"
+          style={{
+            fontSize: "11px",
+            padding: "10px",
+            background: "var(--text)",
+            color: "var(--bg)",
+            textDecoration: "none",
+            textAlign: "center",
+          }}
+        >
+          Lobby
+        </Link>
+        <button
+          onClick={onStart}
+          className="btn btn--ghost"
+          style={{ fontSize: "11px", padding: "10px" }}
+        >
+          Join
+        </button>
+      </div>
     </div>
   );
 }
@@ -741,23 +757,13 @@ function RecentCallRow({
   isLast: boolean;
 }) {
   return (
-    <Link
-      href={`/calls/${call.id}/summary`}
+    <div
       style={{
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         padding: "14px 20px",
         borderBottom: isLast ? "none" : "1px solid var(--line)",
-        textDecoration: "none",
-        transition: "background 0.2s ease",
-      }}
-      onMouseEnter={(e) => {
-        (e.currentTarget as HTMLAnchorElement).style.background =
-          "var(--fill-ghost)";
-      }}
-      onMouseLeave={(e) => {
-        (e.currentTarget as HTMLAnchorElement).style.background = "transparent";
       }}
     >
       <div>
@@ -787,18 +793,30 @@ function RecentCallRow({
           {call.duration ? `  ·  ${formatTime(call.duration)}` : ""}
         </p>
       </div>
-      <span
-        style={{
-          fontFamily: "var(--font-mono)",
-          fontSize: "11px",
-          letterSpacing: "0.14em",
-          textTransform: "uppercase",
-          color: "var(--text-dimmer)",
-        }}
-      >
-        View →
-      </span>
-    </Link>
+
+      <div style={{ display: "flex", gap: "8px" }}>
+        <Link
+          href={`/calls/${call.id}/summary`}
+          className="btn btn--ghost btn--sm"
+          style={{ padding: "6px 12px", fontSize: "11px", textDecoration: "none" }}
+        >
+          Summary
+        </Link>
+        <Link
+          href={`/calls/${call.id}/transcript`}
+          className="btn btn--solid btn--sm"
+          style={{
+            padding: "6px 12px",
+            fontSize: "11px",
+            background: "var(--text)",
+            color: "var(--bg)",
+            textDecoration: "none",
+          }}
+        >
+          Transcript →
+        </Link>
+      </div>
+    </div>
   );
 }
 

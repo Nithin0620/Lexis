@@ -741,3 +741,218 @@ export const generateCallSummary = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ error: "Internal server error generating summary" });
   }
 };
+
+/**
+ * 12. Get Call History with Search & Pagination
+ */
+export const getCallHistory = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    const userId = req.user.id;
+    const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit as string, 10) || 20));
+    const skip = (page - 1) * limit;
+    const search = ((req.query.q as string) || "").trim();
+
+    const whereClause: any = {
+      participants: {
+        some: { userId },
+      },
+    };
+
+    if (search) {
+      whereClause.OR = [
+        { room: { name: { contains: search, mode: "insensitive" } } },
+        { room: { code: { contains: search, mode: "insensitive" } } },
+        { meetingSummary: { overview: { contains: search, mode: "insensitive" } } },
+      ];
+    }
+
+    const [total, calls] = await Promise.all([
+      prisma.call.count({ where: whereClause }),
+      prisma.call.findMany({
+        where: whereClause,
+        orderBy: { startedAt: "desc" },
+        skip,
+        take: limit,
+        include: {
+          room: {
+            select: { id: true, name: true, code: true },
+          },
+          meetingSummary: {
+            select: {
+              overview: true,
+              decisions: true,
+              actionItems: true,
+            },
+          },
+          participants: {
+            include: {
+              user: {
+                select: { id: true, name: true, avatar: true },
+              },
+            },
+          },
+          _count: {
+            select: {
+              participants: true,
+              agentEvents: true,
+              aiUsages: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return res.json({
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      calls: calls.map((c) => {
+        const myParticipant = c.participants.find((p) => p.userId === userId);
+        const actionItems = (c.meetingSummary?.actionItems as any[]) || [];
+        return {
+          id: c.id,
+          roomName: c.room?.name || "Room",
+          roomCode: c.room?.code || "",
+          roomId: c.room?.id,
+          startedAt: c.startedAt,
+          endedAt: c.endedAt,
+          status: c.status,
+          duration:
+            c.startedAt && c.endedAt
+              ? Math.round((new Date(c.endedAt).getTime() - new Date(c.startedAt).getTime()) / 1000)
+              : null,
+          overview: c.meetingSummary?.overview || null,
+          decisionsCount: c.meetingSummary?.decisions?.length || 0,
+          actionItemsCount: actionItems.length,
+          mySpeakingSeconds: myParticipant?.speakingSeconds || 0,
+          myWordsSpoken: myParticipant?.wordsSpoken || 0,
+          participants: c.participants.map((p) => ({
+            id: p.id,
+            userId: p.userId,
+            name: p.user?.name || "User",
+            avatar: p.user?.avatar || null,
+          })),
+        };
+      }),
+    });
+  } catch (error) {
+    console.error("Get call history error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+/**
+ * 13. Get all action items across user meetings
+ */
+export const getUserTasks = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    const userId = req.user.id;
+
+    const calls = await prisma.call.findMany({
+      where: {
+        participants: { some: { userId } },
+        meetingSummary: { isNot: null },
+      },
+      orderBy: { startedAt: "desc" },
+      select: {
+        id: true,
+        startedAt: true,
+        room: { select: { id: true, name: true, code: true } },
+        meetingSummary: {
+          select: {
+            id: true,
+            actionItems: true,
+          },
+        },
+      },
+    });
+
+    const tasks: any[] = [];
+    for (const call of calls) {
+      const items = (call.meetingSummary?.actionItems as any[]) || [];
+      items.forEach((item, index) => {
+        tasks.push({
+          id: item.id || `${call.id}-${index}`,
+          index,
+          callId: call.id,
+          roomName: call.room?.name || "Meeting",
+          roomCode: call.room?.code || "",
+          meetingDate: call.startedAt,
+          text: item.text || item.title || item.description || (typeof item === "string" ? item : "Action Item"),
+          assignee: item.assignee || null,
+          dueDate: item.dueDate || null,
+          done: Boolean(item.done),
+        });
+      });
+    }
+
+    return res.json({ tasks });
+  } catch (error) {
+    console.error("Get user tasks error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+/**
+ * 14. Toggle or update action item completion
+ */
+export const toggleTaskStatus = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    const callId = req.params.callId as string;
+    const taskId = req.params.taskId as string;
+    const { done } = req.body;
+
+    const summary = await prisma.meetingSummary.findUnique({
+      where: { callId },
+    });
+
+    if (!summary) {
+      return res.status(404).json({ error: "Meeting summary not found" });
+    }
+
+    let items = (summary.actionItems as any[]) || [];
+    let updated = false;
+
+    items = items.map((item, index) => {
+      const matches =
+        item.id === taskId || `${callId}-${index}` === taskId || String(index) === taskId;
+      if (matches) {
+        updated = true;
+        return {
+          ...item,
+          done: done !== undefined ? Boolean(done) : !item.done,
+        };
+      }
+      return item;
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: "Task not found" });
+    }
+
+    const updatedSummary = await prisma.meetingSummary.update({
+      where: { callId },
+      data: { actionItems: items },
+    });
+
+    return res.json({
+      message: "Task updated successfully",
+      actionItems: updatedSummary.actionItems,
+    });
+  } catch (error) {
+    console.error("Toggle task status error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
